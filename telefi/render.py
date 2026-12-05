@@ -24,6 +24,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
+from datetime import datetime
 
 from telefi import messages
 
@@ -268,7 +269,7 @@ def batch_html(items: list[dict], label: str, sections: tuple = BATCH_SECTIONS, 
     attempts = [(len(ordered), k) for k in range(len(groups), -1, -1)] + [(n, 0) for n in range(len(ordered) - 1, 0, -1)]
     for n_bullets, n_groups in attempts:
         text = compose(n_bullets, n_groups)
-        if utf16_len(text) <= TELEGRAM_MAX_TEXT and len(_ENTITY.findall(text)) <= ENTITY_BUDGET:
+        if fits(text):
             return text
     return truncate_html(text, TELEGRAM_MAX_TEXT)
 
@@ -331,3 +332,192 @@ def render_plain(env: dict, *, buttons: "bool | frozenset[str] | None") -> str:
         for row in r["reply_markup"]["inline_keyboard"]:
             out.append("  " + "  ".join(f"[ {b['text']}{' ↗' if 'url' in b else ''} ]" for b in row))
     return "\n".join(out)
+
+
+
+def entity_count(text: str) -> int:
+    """Telegram entities (b, i, a, code, blockquote) in a message's HTML."""
+    return len(_ENTITY.findall(text))
+
+
+def fits(text: str, limit: int = TELEGRAM_MAX_TEXT) -> bool:
+    """Whether Telegram takes the message as it is: within `limit` UTF-16 units and the entity budget."""
+    return utf16_len(text) <= limit and entity_count(text) <= ENTITY_BUDGET
+
+
+# ---------------------------------------------------------------- the weekly summary (facts from telefi/summary.py)
+# One silent message: a verdict line, Decide, Broken, Healthy, then folded Details. Every visible line has its own
+# length limit, so only Details is ever cut, in a fixed order (SUMMARY_CUTS) until the message fits.
+
+PILOT_LABEL = "🧪 <b>Pilot</b> · new weekly summary"
+DECIDE_LINES = 5
+BROKEN_LINES = 3
+DECIDE_LINE_MAX = 80
+BROKEN_LINE_MAX = 120
+TAKEN_TITLE_MAX = 50
+MINUTES_PER_DECISION = 2
+SUMMARY_CUTS = ("also_open", "taken_off", "causes", "needs_you", "details")
+DOT_RED, DOT_YELLOW, DOT_GREEN, DOT_EMPTY = "🔴", "🟡", "🟢", "⚪"
+RED_FROM_BROKEN = 3             # areas broken before the verdict dot turns red
+SEVERITY_ORDER = {"info": 0, "warn": 1, "error": 2, "critical": 3}
+MORE_WHERE = "in Details or the hub log"      # Details may be cut to fit; every cut is written to the hub log
+
+
+def _label(labels: dict, area: str) -> str:
+    return labels.get(area) or source_label(area)
+
+
+def _local_day(win: dict, end: str) -> str:
+    """A window end as a local date like "Nov 23" (the facts carry the local time beside the UTC one)."""
+    t = datetime.fromisoformat(win.get(f"{end}_local") or win[end])
+    return f"{t:%b} {t.day}"
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return one if n == 1 else many
+
+
+def _decide_lines(stories: list[dict], labels: dict) -> tuple[list[tuple[str, list[dict], str]], list[dict]]:
+    """[(text, stories, kind)], also_open. kind: single, group (an area's k pinned) or more (the counted rest)."""
+    pinned = sorted((s for s in stories if s["pinned"]), key=lambda s: s["since"])
+    plain = sorted((s for s in stories if s["class"] == "decide" and not s["pinned"]), key=lambda s: s["last_at"],
+                   reverse=True)
+    if len(pinned) <= DECIDE_LINES:
+        lines = [(shorten(s["line"], DECIDE_LINE_MAX), [s], "single") for s in pinned]
+    else:
+        areas: dict[str, list[dict]] = {}
+        for s in pinned:                                # already by since, so areas come by their earliest
+            areas.setdefault(s["source"], []).append(s)
+        lines = []
+        for area, mine in areas.items():
+            if len(mine) == 1:
+                lines.append((shorten(mine[0]["line"], DECIDE_LINE_MAX), mine, "single"))
+                continue
+            head = f"{_label(labels, area)}: {len(mine)} need you: "
+            lines.append((head + shorten(" · ".join(s["line"] for s in mine), DECIDE_LINE_MAX - len(head)), mine, "group"))
+        if len(lines) > DECIDE_LINES:
+            rest = lines[DECIDE_LINES - 1:]
+            carried = [s for _, mine, _ in rest for s in mine]
+            lines = lines[:DECIDE_LINES - 1] + [(f"+{len(carried)} more need you, from {len(rest)} areas, {MORE_WHERE}",
+                                                 carried, "more")]
+    room = DECIDE_LINES - len(lines)
+    lines += [(shorten(s["line"], DECIDE_LINE_MAX), [s], "single") for s in plain[:room]]
+    return lines, plain[room:]
+
+
+def _broken_key(s: dict) -> tuple:
+    return (-SEVERITY_ORDER.get(s["severity"], 0), -len(s["days"]), -s["count"], s["title"])
+
+
+def _broken_areas(stories: list[dict]) -> dict[str, list[dict]]:
+    """Area -> its broken stories, most severe first; areas ordered by their most severe story."""
+    areas: dict[str, list[dict]] = {}
+    for s in sorted((s for s in stories if s["class"] == "broken"), key=_broken_key):
+        areas.setdefault(s["source"], []).append(s)
+    return areas
+
+
+def _broken_line(label: str, lead: dict) -> str:
+    """The lead story's title and its own day count (the count and the label are never cut)."""
+    days = len(lead["days"])
+    suffix = f" ({days} days)" if days > 1 else ""
+    head = f"{label}: "
+    return head + shorten(lead["title"].rstrip().removesuffix("."), BROKEN_LINE_MAX - len(head) - len(suffix)) + suffix
+
+
+def _cause(s: dict) -> str:
+    text = s["title"] + (f" ({s['count']} reports)" if s["count"] > 1 else "")
+    return text + (f": {s['insight']}" if s["insight"] and s["insight"] != s["title"] else "")
+
+
+def summary_html(facts: dict, labels: dict, *, pilot: bool = False, limit: int = TELEGRAM_MAX_TEXT) -> tuple[str, dict]:
+    """The weekly summary message and its trace: which story ids each Decide line carries, which areas each Broken
+    line carries, what went to Also open and Needs you, and which Details parts were cut to fit `limit`."""
+    stories, win = facts["stories"], facts["window"]
+    trace = {"decide": [], "also_open": [], "broken": [], "needs_you": [], "cut": [], "details": []}
+    top = [PILOT_LABEL] if pilot else []
+    if not stories:
+        top += [f"{DOT_EMPTY} <b>Nothing reported this week</b>",
+                safe(f"No service sent anything since {_local_day(win, 'from')}. "
+                     "Check that the hub and the scheduled jobs are running.")]
+        return "\n".join(top), trace
+    decide, also = _decide_lines(stories, labels)
+    areas = _broken_areas(stories)
+    broken = [(_broken_line(_label(labels, a), mine[0]), [a]) for a, mine in areas.items()]
+    if len(broken) > BROKEN_LINES:
+        rest = [a for _, carried in broken[BROKEN_LINES - 1:] for a in carried]
+        broken = broken[:BROKEN_LINES - 1] + [(f"+{len(rest)} more areas broken, {MORE_WHERE}", rest)]
+    health: dict[str, list[int]] = {}
+    for s in stories:
+        h = health.setdefault(s["source"], [0, 0])
+        h[0] += s["healthy"]
+        h[1] += s["healthy"] + s["broken"]
+    healthy = " · ".join(f"{_label(labels, a)} {ok} of {n} fine"
+                         for a, (ok, n) in sorted(health.items(), key=lambda kv: _split_marker(_label(labels, kv[0]))[1]) if ok)
+    n_decide = sum(len(carried) for _, carried, _ in decide)
+    head = ([f"{len(areas)} broken"] if areas else []) + \
+           ([f"{n_decide} {_plural(n_decide, 'decision', 'decisions')}"] if n_decide else [])
+    headline = " · ".join(head + (["rest healthy"] if healthy else [])) if head else "All healthy · nothing to decide"
+    dot = DOT_RED if len(areas) >= RED_FROM_BROKEN else (
+        DOT_YELLOW if areas or any(s["class"] == "decide" for s in stories) else DOT_GREEN)
+
+    sections = []
+    if decide:
+        sections.append(f"🙋 <b>Decide</b> (about {MINUTES_PER_DECISION * n_decide} min)\n"
+                        + "\n".join(f"{i}. {safe(text)}" for i, (text, _, _) in enumerate(decide, 1)))
+    if broken:
+        sections.append("🔴 <b>Broken</b>\n" + "\n".join(safe(text) for text, _ in broken))
+    if healthy:
+        sections.append("🟢 <b>Healthy</b>\n" + safe(healthy))
+    visible = "\n".join(top + [f"{dot} <b>{safe(headline)}</b>"]) + "\n\n" + "\n\n".join(sections)
+
+    causes = [f"{_label(labels, a)}: " + "; ".join(_cause(s) for s in mine) for a, mine in areas.items()]
+    needs = [s for _, carried, kind in decide if kind != "single" for s in carried]
+    alerts = facts["counts"].get("alerts", 0)
+    unreadable = facts["counts"].get("unreadable", 0)
+    taken = [f"{shorten(h['title'], TAKEN_TITLE_MAX)} ({h['how']})"       # a story still on Decide was not taken off
+             for s in stories if s["class"] != "decide" for h in s["handled"]]
+    fixed = ([f"{alerts} {_plural(alerts, 'alert went out on its own time.', 'alerts went out on their own time.')}"]
+             if alerts else [])
+    fixed += [f"{unreadable} {_plural(unreadable, 'report', 'reports')} could not be read."] if unreadable else []
+    late = [f"Sent late: this covers {_local_day(win, 'from')} to {_local_day(win, 'to')}."] if win["late"] else []
+
+    def details(n_also: int, with_taken: bool, n_causes: int, n_needs: int) -> list[str]:
+        lines = causes[:n_causes]
+        if needs:
+            more = f"; +{len(needs) - n_needs} more" if n_needs < len(needs) else ""
+            lines.append("Needs you: " + "; ".join(s["line"] for s in needs[:n_needs]) + more + ".")
+        if also:
+            more = f"+{len(also) - n_also} more in the hub log" if n_also < len(also) else ""
+            lines.append("Also open: " + "; ".join([shorten(s["line"], DECIDE_LINE_MAX) for s in also[:n_also]]
+                                                  + ([more] if more else [])) + ".")
+        lines += fixed
+        if with_taken and taken:
+            lines.append("Taken off Decide: " + "; ".join(taken) + ".")
+        return lines + late
+
+    def compose(lines: list[str] | None) -> str:
+        if lines is None:
+            return visible + "\n\n<blockquote expandable><b>▸ Details are in the hub log</b></blockquote>"
+        if not lines:
+            return visible
+        return visible + "\n\n<blockquote expandable><b>▸ Details</b>\n" + "\n".join(safe(l) for l in lines) + "</blockquote>"
+
+    full = details(len(also), True, len(causes), len(needs))
+    trace.update(decide=[[s["id"] for s in carried] for _, carried, _ in decide], also_open=[s["id"] for s in also],
+                 broken=[carried for _, carried in broken], needs_you=[s["id"] for s in needs], details=full)
+    steps = ([("also_open", (k, True, len(causes), len(needs))) for k in range(len(also) - 1, -1, -1)]
+             + [("taken_off", (0, False, len(causes), len(needs)))]
+             + [("causes", (0, False, k, len(needs))) for k in range(len(causes) - 1, -1, -1)]
+             + [("needs_you", (0, False, 0, k)) for k in range(len(needs) - 1, -1, -1)])
+    text = compose(full)
+    for name, args in steps:
+        if fits(text, limit):
+            break
+        if name not in trace["cut"]:
+            trace["cut"].append(name)
+        text = compose(details(*args))
+    if not fits(text, limit):
+        trace["cut"].append("details")
+        text = compose(None)
+    return text, trace

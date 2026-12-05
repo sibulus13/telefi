@@ -1,0 +1,2 @@
+{"at": "2026-11-25T07:54:53+00:00", "event": {"kind": "action", "action_id": "ack", "envelope_id": "builder-000000000001"}, "result": {"ok": true}}
+{"at": "2026-11-29T00:20:38+00:00", "event": {"kind": "action", "action_id": "cancel", "envelope_id": "assistant-000000000002"}, "result": {"ok": true}}
