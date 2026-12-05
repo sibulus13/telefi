@@ -1,0 +1,261 @@
+[
+ {
+  "source": "assistant",
+  "title": "1 fogonodo result pol waited over 24 hours to merge",
+  "class": "decide",
+  "pinned": true,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Brief ready: Batol bedesas with nota-begi dagolulo",
+  "class": "decide",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Brief ready: Leki maz-numemive bubino tilode lemeva",
+  "class": "decide",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Brief ready: Tanoziki derotega",
+  "class": "decide",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Busevidete is zefigur by the Sodiga vimid nogidopef (bufub 7)",
+  "class": "decide",
+  "pinned": true,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Busevidete run done",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "FO run done",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Gepisa setup check: 1 new finding",
+  "class": "decide",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Gepisa setup check: 9 new findings",
+  "class": "decide",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Mefa pas kodo luta lidu week's goal bina bazi an owner pick, so no nivedol…",
+  "class": "decide",
+  "pinned": true,
+  "members": 3
+ },
+ {
+  "source": "assistant",
+  "title": "Negibu bukav: 1 new finding",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Old project folders: 1 new finding",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Old project folders: 2 new findings",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Old project folders: 4 new findings",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Old project folders: 5 new findings",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Old project folders: 6 new findings",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Old project folders: 7 new findings",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Reminder: Check gusivam zezafun gev livubuf",
+  "class": "decide",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Reminder: 🎬 Loke: fogonodo(#62): the 86% gev-febe FIGA dudu…",
+  "class": "decide",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Scheduled tasks check: 2 new findings",
+  "class": "decide",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Sesebok Nasaveb run done",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "Vako Pasol run done",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "a weekly goal ragamo on Mukosotu could not be renak",
+  "class": "broken",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "levitaku failed: Keluru was not daliranu.",
+  "class": "decide",
+  "pinned": true,
+  "members": 3
+ },
+ {
+  "source": "assistant",
+  "title": "week-pidi bakif a <s> vebane goal as still fumubu",
+  "class": "broken",
+  "pinned": false,
+  "members": 3
+ },
+ {
+  "source": "assistant",
+  "title": "🎯 Pick this week's goal",
+  "class": "decide",
+  "pinned": true,
+  "members": 1
+ },
+ {
+  "source": "assistant",
+  "title": "🎯 Pick this week's goal (or skip the week)",
+  "class": "decide",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "builder",
+  "title": "Builder bitipogud ponodo",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "newsdesk",
+  "title": "Daily, Nus Rav 26: 4 on zorez, 3 to kazofan",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "newsdesk",
+  "title": "Daily, Run Rav 23: 3 on zorez, 3 to kazofan",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "newsdesk",
+  "title": "Daily, Ves Rav 24: 3 on zorez, 3 to kazofan",
+  "class": "healthy",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "newsdesk",
+  "title": "F.TO nifetom bor lideg sozumotudik",
+  "class": "alert",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "newsdesk",
+  "title": "TIG nifetom bor fedar sozumotudik",
+  "class": "alert",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "research",
+  "title": "2 market jobs failed",
+  "class": "broken",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "research",
+  "title": "The daily market data pull failed",
+  "class": "broken",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "research",
+  "title": "The daily news scoring failed",
+  "class": "broken",
+  "pinned": false,
+  "members": 1
+ },
+ {
+  "source": "research",
+  "title": "The morning market start failed",
+  "class": "broken",
+  "pinned": false,
+  "members": 1
+ }
+]

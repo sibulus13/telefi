@@ -1,0 +1,22 @@
+{
+ "research:key-51": {
+  "key": "research:key-51",
+  "source": "research",
+  "title": "Fogonodo pull request 52 is not merged",
+  "action": "Merge it or pepif it.",
+  "link": "https://example.com/link/11",
+  "opened_at": "2026-10-28T20:17:45+00:00",
+  "last_seen_at": "2026-11-22T22:12:47+00:00",
+  "seen": 1
+ },
+ "assistant:key-52": {
+  "key": "assistant:key-52",
+  "source": "assistant",
+  "title": "Busevidete is zefigur by the Sodiga vimid nogidopef (bufub 7)",
+  "action": "Ziramu: kul a zide-pim, or pepif the bufub.",
+  "link": "https://example.com/link/15",
+  "opened_at": "2026-10-29T20:11:00+00:00",
+  "last_seen_at": "2026-11-22T22:12:48+00:00",
+  "seen": 1
+ }
+}

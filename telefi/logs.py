@@ -56,14 +56,21 @@ def append(path: Path, rec: dict) -> None:
 
 def read(path: Path, *, last: int) -> list[dict]:
     """The last `last` records across the newest rotated file and the current one."""
+    return read_counted(path, last=last)[0]
+
+
+def read_counted(path: Path, *, last: int) -> tuple[list[dict], int]:
+    """`read`, plus how many of those lines were not JSON (dropped, never silently: the caller can report them)."""
     lines: list[str] = []
     for p in (_rotated(path, 1), path):
         if p.exists():
             lines += p.read_text(encoding="utf-8").splitlines()
-    out = []
+    out, bad = [], 0
     for line in lines[-last:]:
+        if not line.strip():
+            continue
         try:
             out.append(json.loads(line))
         except ValueError:
-            continue
-    return out
+            bad += 1
+    return out, bad

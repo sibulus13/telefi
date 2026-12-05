@@ -20,3 +20,8 @@ hub.json
 *.jsonl
 spool/
 .telefi/
+
+# The weekly summary's scrubbed test homes are fixtures, not runtime state
+!tests/fixtures/summary/*/hub.json
+!tests/fixtures/summary/*/*.jsonl
+!tests/fixtures/summary/*/spool/

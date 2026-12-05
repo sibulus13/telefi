@@ -1,0 +1,52 @@
+{
+ "research:key-51": {
+  "key": "research:key-51",
+  "source": "research",
+  "title": "Fogonodo pull request 52 is not merged",
+  "action": "Merge it or pepif it.",
+  "link": "https://example.com/link/11",
+  "opened_at": "2026-10-28T20:17:45+00:00",
+  "last_seen_at": "2026-11-22T22:12:47+00:00",
+  "seen": 1
+ },
+ "assistant:key-52": {
+  "key": "assistant:key-52",
+  "source": "assistant",
+  "title": "Busevidete is zefigur by the Sodiga vimid nogidopef (bufub 7)",
+  "action": "Ziramu: kul a zide-pim, or pepif the bufub.",
+  "link": "https://example.com/link/15",
+  "opened_at": "2026-10-29T20:11:00+00:00",
+  "last_seen_at": "2026-11-22T22:12:48+00:00",
+  "seen": 1
+ },
+ "builder:key-53": {
+  "key": "builder:key-53",
+  "source": "builder",
+  "title": "Builder builds 104 and 106 stopped at the kegu",
+  "action": "Sef gusivam to nekabufa vasa or pepif vasa.",
+  "link": "https://example.com/link/16",
+  "opened_at": "2026-11-09T02:48:00+00:00",
+  "last_seen_at": "2026-11-22T22:12:48+00:00",
+  "seen": 1
+ },
+ "builder:key-54": {
+  "key": "builder:key-54",
+  "source": "builder",
+  "title": "Builder pull request: build polamipo rasogeki pull requests as a bulugufi before/after",
+  "action": "Review and merge it.",
+  "link": "https://example.com/link/17",
+  "opened_at": "2026-11-22T22:42:05+00:00",
+  "last_seen_at": "2026-11-22T22:42:05+00:00",
+  "seen": 1
+ },
+ "telefi:key-55": {
+  "key": "telefi:key-55",
+  "source": "telefi",
+  "title": "Telefi pull request 2 (the waiting bido) is ready for review",
+  "action": "Review and merge it; the gif zefi the bido after its zopi pikinag.",
+  "link": "https://example.com/link/18",
+  "opened_at": "2026-11-22T22:03:53+00:00",
+  "last_seen_at": "2026-11-22T22:03:53+00:00",
+  "seen": 1
+ }
+}
