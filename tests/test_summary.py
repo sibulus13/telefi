@@ -420,9 +420,13 @@ def _story_facts(n: int, area: str, cls: str, pinned: bool = False, days: int = 
             "healthy": int(cls == "healthy"), "broken": int(cls == "broken")}
 
 
-def _week(pinned: list[str], decide: int = 0, broken: tuple = (), healthy: int = 0) -> dict:
+def _week(pinned: list[str], decide: int = 0, broken: tuple = (), healthy: int = 0, subjects: tuple = ()) -> dict:
+    """Generated facts; decide story n gets the subject subjects[n % len] ("" for none), so folds can occur."""
     stories = [_story_facts(n, a, "decide", pinned=True) for n, a in enumerate(pinned)]
     stories += [_story_facts(n, "assistant", "decide") for n in range(decide)]
+    for n, s in enumerate(stories):
+        if subjects and subjects[n % len(subjects)]:
+            s["title"] = s["line"] = f"{subjects[n % len(subjects)]}: {s['title']}"
     stories += [_story_facts(n, a, "broken", days=1 + n % 4) for n, a in enumerate(broken)]
     stories += [_story_facts(n, "assistant", "healthy") for n in range(healthy)]
     return {"window": {"key": SYNTH_KEY, "week": "2026-W49", "from": "2026-11-23T08:05:00+00:00",
@@ -437,8 +441,10 @@ def _hidden(facts: dict) -> dict:
     decide = {s["id"] for s in facts["stories"] if s["class"] == "decide"} - pinned
     on_lines = {i for line in trace["decide"] for i in line}
     broken = {s["source"] for s in facts["stories"] if s["class"] == "broken"}
+    folded = {i for line, kind in zip(trace["decide"], trace["decide_kind"]) if kind != "single" for i in line}
+    unlisted = set() if "needs_you" in trace["cut"] else folded - set(trace["needs_you"])
     return {k: v for k, v in {"too_many_lines": len(trace["decide"]) > 5, "pinned": pinned - on_lines,
-                              "decide": decide - on_lines - set(trace["also_open"]),
+                              "decide": decide - on_lines - set(trace["also_open"]), "not_in_needs_you": unlisted,
                               "broken": broken - {a for line in trace["broken"] for a in line}}.items() if v}
 
 
@@ -446,8 +452,16 @@ def test_nothing_pinned_or_broken_is_hidden(tmp_path):
     """The real pinned-overflow week (9 pinned in 3 areas), and 7 pinned in 7 areas."""
     cfg, facts = _w49(tmp_path, "week-2026-w49-overflow")
     html_text, _ = _render(facts, cfg)
-    assert sum(s["pinned"] for s in facts["stories"]) == 9 and "need you: " in html_text
+    assert sum(s["pinned"] for s in facts["stories"]) == 9 and "need you" in html_text
     assert _hidden(facts) == {} and _hidden(_week([f"area{n}" for n in range(7)], decide=3)) == {}
+
+
+def test_an_area_with_one_fold_keeps_its_fold_line():
+    """Pinned overflow: an area whose stories fold into one unit keeps `{subject} ×{k}`; an area with two or more
+    units becomes `{label}: {k} need you`, k its stories, with no titles on the line."""
+    facts = _week(["area0", "area0", "area1", "area1", "area2", "area3", "area4"], subjects=("Gate check", "Gate check", "", ""))
+    lines = _visible(render.summary_html(facts, {})[0])[2:7]
+    assert lines[:2] == ["1. Gate check ×2", "2. Area1: 2 need you"] and _hidden(facts) == {}
 
 
 @pytest.mark.parametrize("seed", range(200))
@@ -456,7 +470,8 @@ def test_nothing_hidden_in_generated_weeks(seed):
     rng = random.Random(seed)
     areas = [f"area{n}" for n in range(rng.randint(1, 12))]
     facts = _week([rng.choice(areas) for _ in range(rng.randint(0, 20))], decide=rng.randint(0, 60),
-                  broken=tuple(rng.choice(areas) for _ in range(rng.randint(0, 20))), healthy=rng.randint(0, 5))
+                  broken=tuple(rng.choice(areas) for _ in range(rng.randint(0, 20))), healthy=rng.randint(0, 5),
+                  subjects=tuple(rng.choice(["", "Gate check", "Sync"]) for _ in range(rng.randint(1, 4))))
     assert _hidden(facts) == {}
 
 
@@ -473,29 +488,206 @@ def test_broken_line_effect(tmp_path):
     assert "Naz vukub todi refutid gitiko (4 reports): " in market
 
 
-def test_a_long_broken_title_is_cut_keeping_the_day_count(root):
-    """A 300-character title is cut so the line is 120 characters; the day count stays."""
+LONG_BROKEN = ("Export stopped: the ledger writer refused a row. " + "Every later row waited behind it " * 7
+               + "until the job halted")          # 300 characters, clause boundaries early on
+
+
+def test_a_long_broken_title_ends_at_a_clause_keeping_the_day_count(root):
+    """A 300-character title ends at its longest clause within 120 characters; label and day count stay whole."""
+    records = [_rec(f"2026-11-2{d}T10:00:00+00:00", _env(LONG_BROKEN, kind="failure", severity="error", eid=f"e-{d}"))
+               for d in (4, 5)]
+    line = next(line for line in _visible(_render(_facts(root, records))[0]) if line.startswith("Assistant:"))
+    assert line == "Assistant: Export stopped: the ledger writer refused a row (2 days)"
+
+
+def test_a_broken_title_with_no_clause_points_to_details(root):
+    """No clean boundary within the budget: the effect says so, and Details holds the title."""
     title = "Export " + "word " * 58 + "end"
     records = [_rec(f"2026-11-2{d}T10:00:00+00:00", _env(title, kind="failure", severity="error", eid=f"e-{d}"))
                for d in (4, 5)]
-    line = next(line for line in _visible(_render(_facts(root, records))[0]) if line.startswith("Assistant:"))
-    assert len(line) <= 120 and line.endswith("… (2 days)")
+    html_text = _render(_facts(root, records))[0]
+    assert "Assistant: a fault, see Details (2 days)" in _visible(html_text)
+    assert title in "\n".join(_details(html_text))
+
+
+# ---------------------------------------------------------------- complete top-level lines, never an ellipsis
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Pull request 4 is ready", "Pull request 4 is ready"),
+    # 95 characters: ends at its longest boundary of at most 80; ", " is not a boundary
+    ("Nightly mirror stopped: the queue held two copies of one row. Clear it first, then rerun it all",
+     "Nightly mirror stopped: the queue held two copies of one row"),
+    # a list after a colon: one list item never reads as the whole topic
+    ("Sketch helper: tone, tempo and timing all drift once a take runs past the second minute mark", "Sketch helper"),
+    # arrived cut by its sender: tag gone, ended before the cut at a clause boundary
+    ("Helper build stopped: [nightly-sweep] Queue job left the old row in place, so…", "Helper build stopped"),
+    ("Helper build stopped: [nightly-sweep] Queue job left the old row in place, so...", "Helper build stopped"),
+    # a "..." mid-text is where the sender cut its own words
+    ("Mirror check: the sync paused... then resumed on its own", "Mirror check"),
+    ("[nightly-sweep] Queue job done", "Queue job done"),
+    ("Unbroken" + " stretch of words" * 6, None),
+    ("compare a[0] with b", "compare a[0] with b"),
+    ("[x]", "[x]"),
+])
+def test_top_line(text, expected):
+    """A top-level line is the text itself when it fits, else its longest complete clause; never an ellipsis."""
+    assert render.top_line(text, render.DECIDE_LINE_MAX) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Helper build stopped: A", "Helper build stopped"),
+    ("Helper build stopped: [nightly-sweep] B", "Helper build stopped"),
+    ("[nightly-sweep] Helper build stopped: B", "Helper build stopped"),
+    ("No colon in this one", None),
+    ("Ab: too short a subject", None),
+    ("Cut… before: the colon", None),
+])
+def test_subject(text, expected):
+    """The subject a fold groups by: the part before the first ': ', 3 to 40 characters, not cut."""
+    assert render.subject(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Helper build stopped: [nightly-sweep] Queue job left it, so…",
+     "Helper build stopped: [nightly-sweep] Queue job left it, so (cut by sender)"),
+    ("Paused...  then   resumed", "Paused... then resumed"),
+    ("Ended cut ...", "Ended cut (cut by sender)"),
+])
+def test_details_text(text, expected):
+    """Details show the text in full, tags kept; a sender's trailing cut reads (cut by sender)."""
+    assert render.details_text(text) == expected
+
+
+ARRIVED_CUT = "Helper build stopped: [nightly-sweep] Queue job left the old row in place, so…"
+DECIDE_SHAPES = ["Nightly mirror stopped: the queue held two copies of one row. Clear it first, then rerun it all",
+                 "Mirror check: the sync paused... then resumed on its own",
+                 "Unbroken" + " stretch of words" * 6]
+
+
+def _no_ellipsis(html_text: str) -> bool:
+    visible = "\n".join(_visible(html_text))
+    details = "\n".join(_details(html_text))
+    return "…" not in visible and "..." not in visible and not any(f"…{end}" in details for end in (";", ".", "<"))
+
+
+def test_lines_are_complete_without_ellipsis(root):
+    """No visible line is cut with an ellipsis: long lines end at a clause, same-subject stories fold, a line with
+    no clause points to Details, and every changed line's full text is in Details."""
+    reviews = [_env(t, kind="review", eid=f"r-{n}") for n, t in enumerate(DECIDE_SHAPES)]
+    reviews += [_env("Helper build stopped: A", kind="review", eid="fa"), _env("Helper build stopped: B", kind="review", eid="fb"),
+                _env("Helper build stopped: C", source="research", kind="review", eid="fc")]
+    broken = _env(LONG_BROKEN, kind="failure", severity="error", eid="lb")
+    html_text = _render(_facts(root, [_rec(T, e) for e in reviews + [broken]]))[0]
+    needs = next(line for line in _details(html_text) if line.startswith("Needs you: "))
+    assert [line.split(". ", 1)[1] for line in _visible(html_text) if line[:1].isdigit()] == [
+        "Nightly mirror stopped: the queue held two copies of one row", "Mirror check", "Assistant: 1 item, see Details",
+        "Helper build stopped ×2", "Helper build stopped: C"] and _no_ellipsis(html_text)
+    assert all(t in needs for t in DECIDE_SHAPES + ["Helper build stopped: A", "Helper build stopped: B"])
+
+
+def test_a_title_cut_by_its_sender_reads_whole(root):
+    """A title cut by its sender shows its last whole clause; Details say the sender cut it."""
+    html_text = _render(_facts(root, [_rec(T, _env(ARRIVED_CUT, kind="review", eid="c-1"))]))[0]
+    assert "1. Helper build stopped" in _visible(html_text) and _no_ellipsis(html_text)
+    assert ("Needs you: Helper build stopped: [nightly-sweep] Queue job left the old row in place, so (cut by sender)."
+            in _details(html_text))
+
+
+def test_the_real_week_has_no_ellipsis(tmp_path):
+    """The real week's titles arrived cut by their senders; the summary still shows only complete lines."""
+    cfg, facts = _w49(tmp_path)
+    assert _no_ellipsis(_render(facts, cfg)[0])
+
+
+# ---------------------------------------------------------------- a link per item
+
+
+def _linked(url: str) -> dict:
+    return {"links": [{"label": "source", "url": url}]}
+
+
+LINK_LOOK_ALIKES = ["javascript:alert(1)", "ftp://example.com/a", "https://example.com/a b",
+                    'https://example.com/"onmouseover=x', "https://example.com/a\n",
+                    "https://example.com/x" + "&" * 36, ""]      # the 6th is 201 characters after escaping
+
+
+def test_each_item_links_to_its_source(root):
+    """The link is the waiting item's, then the line envelope's, then any member's, latest first; the Decide line,
+    the Broken effect and each Details entry are anchored to it."""
+    core.write_state(root, "waiting.json", {"k-gate": {**_closed("k-gate"), "title": "Gate 7 waits for you",
+                                                       "link": "https://example.com/where-to-act", "closed_at": None}})
+    records = [_rec(T, _blocker("Gate 7 waits for you", "g-1", dedup_key="k-gate", evidence=_linked("https://example.com/env"))),
+               _rec(T, _env("Export job failed", kind="failure", severity="error", eid="x-1",
+                            evidence=_linked("https://example.com/older?a=1&b=2"))),
+               _rec("2026-11-25T10:00:00+00:00", _env("Fix failed: Export job failed", source="builder", kind="review", eid="x-2"))]
+    html_text = _render(_facts(root, records, JOIN))[0]
+    assert '1. <a href="https://example.com/where-to-act">Gate 7 waits for you</a>' in _visible(html_text)
+    assert 'Assistant: <a href="https://example.com/older?a=1&amp;b=2">Export job failed</a> (2 days)' in _visible(html_text)
+    assert '<a href="https://example.com/older?a=1&amp;b=2">Export job failed</a>' in _details(html_text)[0]
+
+
+@pytest.mark.parametrize("bad", LINK_LOOK_ALIKES)
+def test_a_look_alike_link_is_skipped_for_the_next(root, bad):
+    """A look-alike URL never becomes an href; the next candidate is tried."""
+    records = [_rec(T, _env("Pull request 4 is ready", kind="review", eid="p-1", evidence=_linked("https://example.com/p"))),
+               _rec("2026-11-25T10:00:00+00:00", _env("Pull request 4 is ready", kind="review", eid="p-2", evidence=_linked(bad)))]
+    assert _facts(root, records)["stories"][0]["link"] == "https://example.com/p"
+
+
+def test_a_story_with_no_valid_link_renders_as_with_none(root):
+    """Only look-alike links: byte-identical to the same facts with link empty, no anchor and no marker."""
+    records = [_rec(T, _env("Pull request 4 is ready", kind="review", eid=f"p-{n}", evidence=_linked(bad)))
+               for n, bad in enumerate(LINK_LOOK_ALIKES)]
+    facts = _facts(root, records)
+    plain = {**facts, "stories": [{**s, "link": ""} for s in facts["stories"]]}
+    assert _render(facts)[0] == _render(plain)[0] and "<a " not in _render(facts)[0]
+
+
+def test_folded_and_counted_lines_carry_no_anchor():
+    """A fold, an area group and the +m line have no anchor; their stories are linked in Needs you."""
+    facts = _week(["area0", "area0", "area1", "area1", "area2", "area3", "area4", "area5"])
+    for n, s in enumerate(facts["stories"]):
+        s["link"], s["since"] = f"https://example.com/s/{n}", f"2026-11-24T{n:02d}:00:00+00:00"
+    for s in facts["stories"][:2]:
+        s["line"] = s["title"] = "Gate check: " + s["id"]
+    html_text, trace = render.summary_html(facts, {})
+    assert trace["decide_kind"] == ["fold", "group", "single", "single", "more"]
+    assert [line.count("<a ") for line in _visible(html_text)[2:7]] == [0, 0, 1, 1, 0]
+    assert next(line for line in _details(html_text) if line.startswith("Needs you")).count("<a href=") == 6
 
 
 # ---------------------------------------------------------------- limits and the cut order
 
 
+STRESS_TITLE = "Stress item: {} has a long clause. " + "word " * 40
+
+
 def test_limits_and_cut_order():
-    """A stress week keeps every visible line and stays inside Telegram's limits."""
+    """A stress week, every story with a 200-character link, keeps every visible line and anchor, stays inside
+    Telegram's limits, and drops the Details anchors before any Details text."""
     facts = _week([f"area{n % 12}" for n in range(20)], decide=60, broken=tuple(f"area{n % 12}" for n in range(20)),
                   healthy=5)
     for s in facts["stories"]:
-        s["title"] = s["line"] = s["id"] + " " + "z" * (199 - len(s["id"]))
+        s["title"] = s["line"] = (STRESS_TITLE.format(s["id"]) + "z" * 200)[:200]
+        s["link"] = ("https://example.com/" + s["id"] + "/" + "a" * 200)[:200]
     html_text, trace = render.summary_html(facts, {})
     uncut, _ = render.summary_html(facts, {}, limit=10**6)
     assert len(_visible(html_text)) <= 14 and _visible(html_text) == _visible(uncut)
+    assert "\n".join(_visible(html_text)).count("<a href") >= 2
     assert render.utf16_len(html_text) <= render.TELEGRAM_MAX_TEXT and render.entity_count(html_text) <= render.ENTITY_BUDGET
-    assert trace["cut"][0] == "also_open"
+    assert trace["cut"][:2] == ["details_links", "also_open"]
+
+
+def test_details_anchors_go_before_details_text():
+    """Just over the limit, the Details anchors go and every Details word stays."""
+    facts = _week(["assistant"], decide=12)
+    for n, s in enumerate(facts["stories"]):
+        s["link"] = f"https://example.com/item/{n}"
+    full, _ = render.summary_html(facts, {})
+    html_text, trace = render.summary_html(facts, {}, limit=render.utf16_len(full) - 1)
+    assert trace["cut"] == ["details_links"] and "<a " not in "".join(_details(html_text))
+    assert _visible(html_text) == _visible(full)
 
 
 def test_also_open_is_cut_before_taken_off_decide():
@@ -689,19 +881,45 @@ def test_quiet_weeks_still_send(root):
 
 
 def test_cli_preview_and_pilot(tmp_path, monkeypatch, capsys):
-    """The command line: preview prints and sends nothing; pilot --send sends one labelled message and
-    leaves the held queue and the window state alone; a bad week exits 2."""
+    """The command line: preview prints and sends nothing; a bad week exits 2."""
     _, root = _fixture(tmp_path)
     monkeypatch.setattr(core, "HOME", root.parent)
     monkeypatch.setattr(core, "CONFIG_PATH", root.parent / "hub.json")
     monkeypatch.setenv("TELEFI_SPOOL", str(root))
     monkeypatch.setattr(core, "clock", lambda: datetime(2026, 12, 5, 12, 0, tzinfo=UTC))
+    assert main(["summary", "preview", "--week", "2026-W49"]) == 0
+    assert "Decide" in capsys.readouterr().out and "telefi:pilot:" not in core.outbox_path(root).read_text(encoding="utf-8")
+    assert main(["summary", "preview", "--week", "2026-49"]) == 2
+
+
+def _cli_home(tmp_path, monkeypatch, mode: str) -> Path:
+    cfg, root = _fixture(tmp_path)
+    (root.parent / "hub.json").write_text(json.dumps({**cfg, "mode": mode}), encoding="utf-8")
+    monkeypatch.setattr(core, "HOME", root.parent)
+    monkeypatch.setattr(core, "CONFIG_PATH", root.parent / "hub.json")
+    monkeypatch.setenv("TELEFI_SPOOL", str(root))
+    monkeypatch.setattr(core, "clock", lambda: datetime(2026, 12, 5, 12, 0, tzinfo=UTC))
+    return root
+
+
+def test_cli_pilot_sends_once_in_live_mode(tmp_path, monkeypatch, capsys):
+    """Live: one labelled pilot reaches Telegram (stubbed at the network edge), telegram=ok, exit 0, and the held
+    queue and the window state are left alone."""
+    root = _cli_home(tmp_path, monkeypatch, "live")
+    stub = MockAdapter("telegram")
+    monkeypatch.setattr(digest, "build_adapters", lambda cfg, **kw: {"telegram": stub})
     held = root / "digest" / "x.json"
     held.parent.mkdir(parents=True)
     held.write_text("{}", encoding="utf-8")
-    assert main(["summary", "preview", "--week", "2026-W49"]) == 0
-    assert "Decide" in capsys.readouterr().out and "telefi:pilot:" not in core.outbox_path(root).read_text(encoding="utf-8")
-    assert main(["summary", "pilot", "--week", "2026-W49", "--send"]) == 0
-    sent = [r for r in core.outbox_records(root) if r["envelope"].get("dedup_key") == "telefi:pilot:weekly-summary:2026-W49"]
-    assert len(sent) == 1 and held.exists() and not (root / "state" / digest.STATE_FILE).exists()
-    assert main(["summary", "preview", "--week", "2026-49"]) == 2
+    code = main(["summary", "pilot", "--week", "2026-W49", "--send"])
+    assert (code, len(stub.sent)) == (0, 1) and "[hub] pilot: telegram=ok" in capsys.readouterr().out
+    assert held.exists() and not (root / "state" / digest.STATE_FILE).exists()
+
+
+def test_cli_pilot_in_mock_mode_says_nothing_was_sent(tmp_path, monkeypatch, capsys):
+    """Mock: the report says plainly that nothing reached Telegram, never telegram=ok, and exits 3."""
+    _cli_home(tmp_path, monkeypatch, "mock")
+    code = main(["summary", "pilot", "--week", "2026-W49", "--send"])
+    out = capsys.readouterr().out
+    assert code == 3 and "[hub] pilot: MOCK MODE, nothing was sent to Telegram" in out
+    assert "telegram=mock" in out and "telegram=ok" not in out

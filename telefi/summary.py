@@ -31,7 +31,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from telefi import core, logs, waiting
-from telefi.render import ELLIPSIS, HUB_SOURCE, PRIVATE_HTML, SEVERITY_ORDER
+from telefi.render import ELLIPSIS, HUB_SOURCE, PRIVATE_HTML, SEVERITY_ORDER, valid_link
 
 DIGEST_KIND = "digest"
 PILOT_PREFIX = "telefi:pilot:"
@@ -216,6 +216,19 @@ def _iso(t: datetime) -> str:
     return t.isoformat(timespec="seconds")
 
 
+def _first_url(env: dict) -> object:
+    links = (env.get("evidence") or {}).get("links") or []
+    return links[0].get("url") if links and isinstance(links[0], dict) else None
+
+
+def _link(item: dict | None, envs: list[dict], line: str) -> str:
+    """Where the story's source is: its waiting item's link, then the line envelope's first evidence link, then any
+    member's, latest record first. The first valid one wins; an invalid one is skipped, never shortened."""
+    latest = sorted(envs, key=lambda e: e["last"], reverse=True)
+    candidates = [(item or {}).get("link")] + [_first_url(e["env"]) for e in latest if e["env"]["title"] == line]         + [_first_url(e["env"]) for e in latest]
+    return next((url for url in candidates if valid_link(url)), "")
+
+
 def _story(members: list[dict], item: dict | None) -> dict:
     envs = [e for m in members for e in m["envs"]]
     if not members:                                     # an open waiting item no envelope matched
@@ -230,10 +243,11 @@ def _story(members: list[dict], item: dict | None) -> dict:
     insight = next((e["env"]["insight"] for e in reversed(root["envs"]) if e["env"].get("insight")), "")
     first = min((e["first"] for e in envs), default=root["first"])
     last = max((e["last"] for e in envs), default=root["first"])
+    line = item["title"] if item else (max(live, key=lambda e: e["last"])["env"]["title"] if live else root["title"])
     return {
         "id": "s-" + hashlib.sha1(f"{root['source']}\x1f{root['title']}".encode("utf-8")).hexdigest()[:ID_LEN],
         "source": root["source"], "title": root["title"], "insight": insight,
-        "line": item["title"] if item else (max(live, key=lambda e: e["last"])["env"]["title"] if live else root["title"]),
+        "line": line, "link": _link(item, envs, line),
         "class": "decide" if strongest == "pinned" else strongest, "pinned": strongest == "pinned",
         "count": len(envs) if envs else int(item.get("seen", 1)),
         "days": sorted(set().union(*[e["days"] for e in envs])),

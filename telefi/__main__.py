@@ -11,6 +11,7 @@
     python -m telefi waiting list|open|close   what is stopped until the owner acts (telefi/waiting.py)
     python -m telefi summary preview [--week 2026-W49]   the weekly summary as it would be sent (no send)
     python -m telefi summary pilot --week 2026-W49 [--send]   print its HTML; --send sends it as a labelled pilot
+                                           (exit 0 sent, 1 failed, 3 mock mode: nothing reached Telegram)
 """
 from __future__ import annotations
 
@@ -30,6 +31,8 @@ SERVE_RETRY_S = 5
 SERVE_RETRY_MAX_S = 300
 POLL_TRANSIENT_LIMIT = 5      # consecutive failed rounds before a transient poll error is escalated
 PRUNE_EVERY_S = 3600
+MOCK_MODE = "mock"
+EXIT_MOCK = 3                 # a mock-mode pilot: nothing reached Telegram, so a caller reading only the code cannot report it sent
 
 
 def _preview(names: list[str], buttons: bool) -> int:
@@ -161,6 +164,10 @@ def _summary(a) -> int:
         return 0
     digest.log_cut(root, key, trace)
     rec = digest.send_pilot(cfg, made, root, core.local_now(cfg, now))
+    if cfg["mode"] == MOCK_MODE and rec["deliveries"]:     # mock adapters only record: say so, never "ok"
+        print("[hub] pilot: MOCK MODE, nothing was sent to Telegram")
+        print("[hub] pilot: " + ", ".join(f"{d['channel']}=mock" for d in rec["deliveries"]))
+        return EXIT_MOCK
     print("[hub] pilot: " + (", ".join(f"{d['channel']}={'ok' if d['ok'] else 'FAILED ' + str(d['error'])}"
                                        for d in rec["deliveries"]) or "no Telegram channel"))
     return 0 if rec["sent"] else 1
