@@ -368,8 +368,8 @@ TOP_TRIM = " ,;:-—–("
 MIN_TOP = 12                    # a shorter clause says too little to stand for the whole text
 SUBJECT_MIN, SUBJECT_MAX = 3, 40
 CUT_BY_SENDER = " (cut by sender)"
-DECIDE_SEE_DETAILS = "1 item, see Details"
-BROKEN_SEE_DETAILS = "a fault, see Details"
+DECIDE_SEE_DETAILS = "1 item, " + MORE_WHERE
+BROKEN_SEE_DETAILS = "a fault, " + MORE_WHERE
 LINK_HREF_MAX = 200             # characters of an href after escaping; a longer link is not linked, never shortened
 _SUMMARY_TAG = re.compile(r"(?:^|(?<=: ))\[[^\[\]\n]{1,40}\] *")     # "[nightly-sweep] " leading a clause
 _LINK = re.compile(r'https?://[^\s"<>\\\x00-\x1f\x7f]+')

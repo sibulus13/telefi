@@ -225,7 +225,8 @@ def _link(item: dict | None, envs: list[dict], line: str) -> str:
     """Where the story's source is: its waiting item's link, then the line envelope's first evidence link, then any
     member's, latest record first. The first valid one wins; an invalid one is skipped, never shortened."""
     latest = sorted(envs, key=lambda e: e["last"], reverse=True)
-    candidates = [(item or {}).get("link")] + [_first_url(e["env"]) for e in latest if e["env"]["title"] == line]         + [_first_url(e["env"]) for e in latest]
+    candidates = [(item or {}).get("link")] + [_first_url(e["env"]) for e in latest if e["env"]["title"] == line] \
+        + [_first_url(e["env"]) for e in latest]
     return next((url for url in candidates if valid_link(url)), "")
 
 

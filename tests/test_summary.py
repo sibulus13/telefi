@@ -459,9 +459,11 @@ def test_nothing_pinned_or_broken_is_hidden(tmp_path):
 def test_an_area_with_one_fold_keeps_its_fold_line():
     """Pinned overflow: an area whose stories fold into one unit keeps `{subject} ×{k}`; an area with two or more
     units becomes `{label}: {k} need you`, k its stories, with no titles on the line."""
-    facts = _week(["area0", "area0", "area1", "area1", "area2", "area3", "area4"], subjects=("Gate check", "Gate check", "", ""))
+    facts = _week(["area0", "area0", "area1", "area1", "area1", "area2", "area3", "area4"],
+                  subjects=("Gate check", "Gate check", "Lint run", "Lint run", "", "", "", ""))
     lines = _visible(render.summary_html(facts, {})[0])[2:7]
-    assert lines[:2] == ["1. Gate check ×2", "2. Area1: 2 need you"] and _hidden(facts) == {}
+    # area1 holds one fold of two and one single: two units, three stories, and the count is the stories
+    assert lines[0] == "1. Gate check ×2" and "3. Area1: 3 need you" in lines and _hidden(facts) == {}
 
 
 @pytest.mark.parametrize("seed", range(200))
@@ -506,7 +508,7 @@ def test_a_broken_title_with_no_clause_points_to_details(root):
     records = [_rec(f"2026-11-2{d}T10:00:00+00:00", _env(title, kind="failure", severity="error", eid=f"e-{d}"))
                for d in (4, 5)]
     html_text = _render(_facts(root, records))[0]
-    assert "Assistant: a fault, see Details (2 days)" in _visible(html_text)
+    assert "Assistant: a fault, in Details or the hub log (2 days)" in _visible(html_text)
     assert title in "\n".join(_details(html_text))
 
 
@@ -581,7 +583,7 @@ def test_lines_are_complete_without_ellipsis(root):
     html_text = _render(_facts(root, [_rec(T, e) for e in reviews + [broken]]))[0]
     needs = next(line for line in _details(html_text) if line.startswith("Needs you: "))
     assert [line.split(". ", 1)[1] for line in _visible(html_text) if line[:1].isdigit()] == [
-        "Nightly mirror stopped: the queue held two copies of one row", "Mirror check", "Assistant: 1 item, see Details",
+        "Nightly mirror stopped: the queue held two copies of one row", "Mirror check", "Assistant: 1 item, in Details or the hub log",
         "Helper build stopped ×2", "Helper build stopped: C"] and _no_ellipsis(html_text)
     assert all(t in needs for t in DECIDE_SHAPES + ["Helper build stopped: A", "Helper build stopped: B"])
 
