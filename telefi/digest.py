@@ -11,6 +11,12 @@ nothing. A window with one item sends that item's normal message; with several, 
     spool/state/digest.json               {"last_window": "<date>T<HH:MM>", "failures", "next"}: one send per
                                           window, retry backoff
 
+Weekly summary (digest.summary, telefi/summary.py): `off` (default) sends the roll-up as above; `pilot` sends
+the roll-up, then the summary as a second silent message labelled as a pilot; `on` sends the summary instead. The
+summary covers everything that reached the hub since the last one, so it goes out even when nothing is held. A
+fault while building it sends the roll-up instead, logs `summary build failed` and raises a known issue: never
+nothing on the sending day. pilot and on need exactly one sending day and one window; otherwise they act as off.
+
 Safety: every sender (a serve round, `digest --send`) holds spool/state/digest.lock around claim -> send ->
 release; it claims items with os.replace into sending/, sends, then moves them to sent/ and marks the window.
 Any failure or exception puts the claimed items back in the queue and records a backoff. After a crash
@@ -22,13 +28,16 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import re
+import traceback
 from contextlib import contextmanager
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-from telefi import core, messages, schema, watch
+from telefi import core, messages, schema, summary, watch
 from telefi.adapters import build_adapters
-from telefi.render import HUB_SOURCE, PRIVATE_HTML, ROLLUP_SECTIONS, batch_html, batch_item, source_label
+from telefi.render import (HUB_SOURCE, PRIVATE_HTML, ROLLUP_SECTIONS, batch_html, batch_item, source_label,
+                           summary_html)
 
 DEFAULT_WINDOWS = ("08:00", "12:00", "16:00", "20:00")
 DEFAULT_RESEARCH_SOURCES = ("research",)
@@ -43,6 +52,11 @@ SENT_DIR, SENDING_DIR, BAD_DIR = "sent", "sending", "bad"
 BACKOFF_MIN = (5, 15, 60)       # wait after the 1st, 2nd, 3rd+ failed send
 DIGEST_FAILURE_LIMIT = 3        # failed sends in a day before the hub raises its own issue
 OLD_DAY_DONE = "T99:99"         # a pre-windows `last_date` marks that whole day done
+SUMMARY_OFF, SUMMARY_PILOT, SUMMARY_ON = "off", "pilot", "on"
+SUMMARY_STATE_FILE = "summary.json"
+SUMMARY_NEEDS_ONE = "summary needs one sending day and one window"
+WEEK = re.compile(r"^(\d{4})-W(\d{2})$")
+ERROR_TAIL = 2000
 
 
 def windows(cfg: dict) -> list[time]:
@@ -288,13 +302,105 @@ def due(cfg: dict, root: Path, now: datetime | None = None) -> bool:
     return pending_window(cfg, root, now) is not None
 
 
+def summary_labels(cfg: dict) -> dict:
+    return cfg.get("digest", {}).get("summary_labels", {})
+
+
+def _one_window(cfg: dict) -> bool:
+    return len(cfg.get("digest", {}).get("days") or []) == 1 and len(windows(cfg)) == 1
+
+
+def summary_mode(cfg: dict, root: Path, local: datetime) -> str:
+    """digest.summary, or off when the windows are not one a week (said in hub.log once a day)."""
+    mode = cfg.get("digest", {}).get("summary", SUMMARY_OFF)
+    if mode == SUMMARY_OFF or _one_window(cfg):
+        return mode
+    day = local.date().isoformat()
+    state = core.read_state(root, SUMMARY_STATE_FILE)
+    if state.get("config_warned_day") != day:
+        core.write_state(root, SUMMARY_STATE_FILE, {**state, "config_warned_day": day})
+        _log(root, SUMMARY_NEEDS_ONE, summary=mode)
+    return SUMMARY_OFF
+
+
+def summary_window(cfg: dict, root: Path, week: str | None, now: datetime) -> tuple[str, datetime]:
+    """(window key, `to`) for a summary built by hand: week W's window, ending at the earlier of now and W's due
+    time; without a week, the window due now or next, ending now. ValueError on a bad week or windows that are
+    not one a week."""
+    if not _one_window(cfg):
+        raise ValueError(SUMMARY_NEEDS_ONE)
+    local = core.local_now(cfg, now)
+    at = windows(cfg)[0]
+    if week:
+        m = WEEK.match(week)
+        if not m:
+            raise ValueError(f"week {week!r} is not like 2026-W49")
+        day = date.fromisocalendar(int(m[1]), int(m[2]), WEEKDAYS.index(cfg["digest"]["days"][0]) + 1)
+        due = core.local_now(cfg, datetime.combine(day, at, tzinfo=local.tzinfo))
+        return f"{day.isoformat()}T{at:%H:%M}", min(local, due)
+    key = pending_window(cfg, root, now)
+    if key is None:
+        day = next(d for n in range(LOOKBACK_DAYS + 1)
+                   if sends_on(cfg, d := local + timedelta(days=n)) and (n or local.time() < at))
+        key = f"{day.date().isoformat()}T{at:%H:%M}"
+    return key, local
+
+
+def log_cut(root: Path, key: str, trace: dict) -> None:
+    """A summary whose Details were cut to fit keeps every Details line in hub.log, as its text promises."""
+    if trace["cut"]:
+        _log(root, "summary details cut", window=key, cut=trace["cut"], details=trace["details"])
+
+
+def _summary(cfg: dict, root: Path, key: str, local: datetime, *, pilot: bool) -> dict | None:
+    """The summary envelope for this window, or None after a fault (logged, and the known issue raised)."""
+    try:
+        facts = summary.build_facts(cfg, root, key=key, to=local)
+        html_text, trace = summary_html(facts, summary_labels(cfg), pilot=pilot)
+    except Exception:    # boundary: any fault in the summary falls back to the roll-up, and is reported
+        error = traceback.format_exc()[-ERROR_TAIL:]
+        _log(root, "summary build failed", window=key, error=error)
+        watch.raise_known(root, "summary-build-failed", detail=error, now=local, deliver_now=True)
+        return None
+    log_cut(root, key, trace)
+    win = facts["window"]
+    return {"env": summary.envelope(html_text, win["week"], pilot=pilot),
+            "window": {k: win[k] for k in ("key", "week", "from", "to", "late")}}
+
+
+def deliver(cfg: dict, env: dict, root: Path, local: datetime, adapters: dict | None = None) -> dict:
+    """Send one hub-made message to the digest's Telegram channels; the outbox record (`sent` when one accepted)."""
+    bad = schema.validate({k: v for k, v in env.items() if k != PRIVATE_HTML}, "envelope.v1")
+    if bad:
+        raise ValueError("digest envelope: " + "; ".join(bad))
+    adapters = adapters if adapters is not None else build_adapters(cfg, resolve=core.resolve)
+    buttons = core.button_policy(cfg)
+    deliveries = []
+    for name in core.digest_channels(cfg):
+        a = adapters.get(name)
+        res = a.send(env, buttons=buttons) if a else {"ok": False, "error": f"no channel named {name}"}
+        deliveries.append({"channel": name, **res})
+        watch.note_telegram(root, ok=res["ok"], now=local)
+    return {"at": core.now_iso(), "envelope": env, "deliveries": deliveries, "sent": any(d["ok"] for d in deliveries)}
+
+
+def send_pilot(cfg: dict, made: dict, root: Path, local: datetime, adapters: dict | None = None) -> dict:
+    """The summary as a pilot: sent and recorded, and nothing else. A refusal is logged and changes no state."""
+    rec = {**deliver(cfg, made["env"], root, local, adapters), "summary": made["window"]}
+    core.append_jsonl(core.outbox_path(root), rec)
+    if not rec["sent"]:
+        _log(root, "summary pilot send failed", errors=[d.get("error") for d in rec["deliveries"]])
+    return rec
+
+
 def _no_route_result() -> dict:
     return {"sent": False, "no_route": True, "deliveries": [], "error": "no Telegram channel in the route of kind digest"}
 
 
 def send(cfg: dict, *, adapters: dict | None = None, spool: Path | None = None, now: datetime | None = None,
          window: str | None = None) -> dict | None:
-    """Send the held items now. None when nothing is collected. Otherwise a record with `sent`: true only when
+    """Send the held items now (or, with digest.summary on, the weekly summary). None when nothing is collected and
+    no summary is due in their place; a pilot summary goes out after the roll-up and is not this record. Otherwise a record with `sent`: true only when
     a Telegram channel accepted the message (then the items move to sent/<date>/ and the window is marked done).
     On any non-success, including an exception, the items return to the queue and a backoff is recorded.
     Only Telegram channels are used: items already reached the file channel one by one.
@@ -306,39 +412,38 @@ def send(cfg: dict, *, adapters: dict | None = None, spool: Path | None = None, 
     targets = core.digest_channels(cfg)
     if not targets:
         return _no_route_result()
+    mode = summary_mode(cfg, root, local)
     with sender_lock(root) as got:
         if not got:
             return {"sent": False, "deliveries": [], "error": "another digest send is in progress"}
         items = claim(root, collected(root), day)
-        if not items:
-            return None
-        rec, errors = None, ["interrupted"]
-        try:
-            env = build(items, local, key[-5:], _research_sources(cfg), rollup=_rollup(cfg))
-            bad = schema.validate({k: v for k, v in env.items() if k != PRIVATE_HTML}, "envelope.v1")
-            if bad:
-                raise ValueError("digest envelope: " + "; ".join(bad))
-            adapters = adapters if adapters is not None else build_adapters(cfg, resolve=core.resolve)
-            buttons = core.button_policy(cfg)
-            deliveries = []
-            for name in targets:
-                a = adapters.get(name)
-                res = a.send(env, buttons=buttons) if a else {"ok": False, "error": f"no channel named {name}"}
-                deliveries.append({"channel": name, **res})
-                watch.note_telegram(root, ok=res["ok"], now=local)
-            sent = any(d["ok"] for d in deliveries)
-            rec = {"at": core.now_iso(), "envelope": env, "deliveries": deliveries,
-                   "digest_items": [i["id"] for i in items], "sent": sent}
-            errors = [d.get("error") for d in deliveries if not d["ok"]]
-        finally:
-            if rec and rec["sent"]:
-                _release(root, items, day, _queue(root) / SENT_DIR / day)
-                core.write_state(root, STATE_FILE, {"last_window": key})
-            else:
-                _release(root, items, day, _queue(root))
-                _record_failure(root, errors, day, local)
-        core.append_jsonl(core.outbox_path(root), rec)
+        made = _summary(cfg, root, key, local, pilot=mode == SUMMARY_PILOT) if mode != SUMMARY_OFF else None
+        instead = made if mode == SUMMARY_ON else None
+        rec = _send_claimed(cfg, root, items, instead, day, key, local, adapters) if items or instead else None
+        if mode == SUMMARY_PILOT and made and (rec is None or rec["sent"]):
+            send_pilot(cfg, made, root, local, adapters)
         return rec
+
+
+def _send_claimed(cfg: dict, root: Path, items: list[dict], made: dict | None, day: str, key: str, local: datetime,
+                  adapters: dict | None) -> dict:
+    """Send the summary (`made`) or the roll-up of the claimed items; release them, or put them back and back off."""
+    rec, errors = None, ["interrupted"]
+    try:
+        env = made["env"] if made else build(items, local, key[-5:], _research_sources(cfg), rollup=_rollup(cfg))
+        rec = {**deliver(cfg, env, root, local, adapters), "digest_items": [i["id"] for i in items]}
+        if made:
+            rec["summary"] = made["window"]
+        errors = [d.get("error") for d in rec["deliveries"] if not d["ok"]]
+    finally:
+        if rec and rec["sent"]:
+            _release(root, items, day, _queue(root) / SENT_DIR / day)
+            core.write_state(root, STATE_FILE, {"last_window": key})
+        else:
+            _release(root, items, day, _queue(root))
+            _record_failure(root, errors, day, local)
+    core.append_jsonl(core.outbox_path(root), rec)
+    return rec
 
 
 def _record_failure(root: Path, errors: list, day: str, now: datetime) -> None:

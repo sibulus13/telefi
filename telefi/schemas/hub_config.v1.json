@@ -228,6 +228,94 @@
             "type": "string"
           },
           "description": "sources whose results form the Research section of a batch (default research)"
+        },
+        "summary": {
+          "type": "string",
+          "enum": [
+            "off",
+            "pilot",
+            "on"
+          ],
+          "description": "off (default): the roll-up as before; pilot: the roll-up, then the weekly summary labelled as a pilot; on: the weekly summary instead of the roll-up. pilot and on need exactly one sending day and one window"
+        },
+        "summary_labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "description": "source -> how its area reads in the weekly summary (emoji included); default: the capitalised source"
+        },
+        "summary_classes": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "checked before the built-in class rules, first match wins; match is the route grammar",
+          "items": {
+            "type": "object",
+            "required": [
+              "match",
+              "class"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "match": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "source": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "kind": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "severity": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "class": {
+                "type": "string",
+                "enum": [
+                  "decide",
+                  "broken",
+                  "healthy",
+                  "alert"
+                ]
+              }
+            }
+          }
+        },
+        "summary_joins": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "a story from `source` whose title starts with `prefix` is a follow-up about the story the rest of its title names",
+          "items": {
+            "type": "object",
+            "required": [
+              "source",
+              "prefix"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string",
+                "pattern": ".",
+                "maxLength": 80
+              }
+            }
+          }
         }
       }
     },

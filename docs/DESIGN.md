@@ -43,6 +43,7 @@ flowchart TD
 | `commands.py` | manifests -> `/help`, `/list`, the `/` menu, `/<app> <verb>` routing |
 | `logs.py` | JSON-lines append with size-based rotation |
 | `digest.py` | batches: collect, claim and send held messages |
+| `summary.py` | the weekly summary's facts: the window's records grouped into stories and classed by rule |
 | `messages.py` | message templates and their facts |
 | `watch.py` | the hub's self-watch heartbeat |
 | `waiting.py` | the waiting list: what is stopped until the owner acts, one row per `dedup_key`, with its age |

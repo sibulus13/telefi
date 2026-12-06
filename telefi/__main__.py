@@ -9,6 +9,9 @@
     python -m telefi validate <file.json>  check an envelope or inbound event against its schema
     python -m telefi schema <name>         print a published schema (envelope.v1 | inbound.v1 | hub_config.v1)
     python -m telefi waiting list|open|close   what is stopped until the owner acts (telefi/waiting.py)
+    python -m telefi summary preview [--week 2026-W49]   the weekly summary as it would be sent (no send)
+    python -m telefi summary pilot --week 2026-W49 [--send]   print its HTML; --send sends it as a labelled pilot
+                                           (exit 0 sent, 1 failed, 3 mock mode: nothing reached Telegram)
 """
 from __future__ import annotations
 
@@ -20,14 +23,16 @@ import time
 import traceback
 from pathlib import Path
 
-from telefi import core, digest, hub, inbound, schema, simulate, waiting, watch, wording
-from telefi.render import render_plain
+from telefi import core, digest, hub, inbound, schema, simulate, summary, waiting, watch, wording
+from telefi.render import render_plain, summary_html
 from telefi.samples import samples
 
 SERVE_RETRY_S = 5
 SERVE_RETRY_MAX_S = 300
 POLL_TRANSIENT_LIMIT = 5      # consecutive failed rounds before a transient poll error is escalated
 PRUNE_EVERY_S = 3600
+MOCK_MODE = "mock"
+EXIT_MOCK = 3                 # a mock-mode pilot: nothing reached Telegram, so a caller reading only the code cannot report it sent
 
 
 def _preview(names: list[str], buttons: bool) -> int:
@@ -136,6 +141,38 @@ def _waiting(a) -> int:
     return 0
 
 
+def _summary(a) -> int:
+    """Build the weekly summary for a week from the real records. Nothing is claimed and no window is marked."""
+    cfg = core.load_config()
+    root = core.spool_root(cfg)
+    now = core.clock()
+    try:
+        key, to = digest.summary_window(cfg, root, a.week, now)
+    except ValueError as ex:
+        print(ex)
+        return 2
+    pilot = a.action == "pilot"
+    facts = summary.build_facts(cfg, root, key=key, to=to)
+    html_text, trace = summary_html(facts, digest.summary_labels(cfg), pilot=pilot)
+    made = {"env": summary.envelope(html_text, facts["window"]["week"], pilot=pilot),
+            "window": {k: facts["window"][k] for k in ("key", "week", "from", "to", "late")}}
+    if not pilot:
+        print(render_plain(made["env"], buttons=False))
+        return 0
+    print(html_text)
+    if not a.send:
+        return 0
+    digest.log_cut(root, key, trace)
+    rec = digest.send_pilot(cfg, made, root, core.local_now(cfg, now))
+    if cfg["mode"] == MOCK_MODE and rec["deliveries"]:     # mock adapters only record: say so, never "ok"
+        print("[hub] pilot: MOCK MODE, nothing was sent to Telegram")
+        print("[hub] pilot: " + ", ".join(f"{d['channel']}=mock" for d in rec["deliveries"]))
+        return EXIT_MOCK
+    print("[hub] pilot: " + (", ".join(f"{d['channel']}={'ok' if d['ok'] else 'FAILED ' + str(d['error'])}"
+                                       for d in rec["deliveries"]) or "no Telegram channel"))
+    return 0 if rec["sent"] else 1
+
+
 def main(argv=None) -> int:
     if sys.stdout is not None:                    # None under pythonw.exe (no console)
         sys.stdout.reconfigure(encoding="utf-8")   # Windows consoles default to cp1252
@@ -175,6 +212,11 @@ def main(argv=None) -> int:
     wc = wt.add_parser("close")
     wc.add_argument("key")
     wc.add_argument("--reason", default="closed by hand")
+    sy = sub.add_parser("summary").add_subparsers(dest="action", required=True)
+    sy.add_parser("preview").add_argument("--week", default=None, help="ISO week like 2026-W49; default: the next window")
+    sp = sy.add_parser("pilot")
+    sp.add_argument("--week", required=True, help="ISO week like 2026-W49")
+    sp.add_argument("--send", action="store_true", help="send it, silent and labelled as a pilot")
     a = ap.parse_args(argv)
 
     if a.cmd == "drain":
@@ -202,6 +244,8 @@ def main(argv=None) -> int:
         return wording.check_stdin(sys.stdin.read()) if a.stdin else wording.check_outbox(a.outbox, a.since)
     if a.cmd == "waiting":
         return _waiting(a)
+    if a.cmd == "summary":
+        return _summary(a)
     if a.cmd == "schema":
         print(json.dumps(schema.load(a.name), indent=2))
         return 0

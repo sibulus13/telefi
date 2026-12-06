@@ -1,0 +1,52 @@
+{
+ "research:key-51": {
+  "key": "research:key-51",
+  "source": "research",
+  "title": "Vetesako gedo gilegel 13 is tak bizoli",
+  "action": "Zuluk it or mivur it.",
+  "link": "https://example.com/link/11",
+  "opened_at": "2026-10-28T20:17:45+00:00",
+  "last_seen_at": "2026-11-22T22:12:47+00:00",
+  "seen": 1
+ },
+ "assistant:key-52": {
+  "key": "assistant:key-52",
+  "source": "assistant",
+  "title": "Vepalolatu is likofor by naz Netelu nodoz dakuzasin (kalar 3)",
+  "action": "Robugi: lad a gata-sig, or mivur naz kalar.",
+  "link": "https://example.com/link/15",
+  "opened_at": "2026-10-29T20:11:00+00:00",
+  "last_seen_at": "2026-11-22T22:12:48+00:00",
+  "seen": 1
+ },
+ "builder:key-53": {
+  "key": "builder:key-53",
+  "source": "builder",
+  "title": "Tinutor zimafu 823 kiv 353 gezameg at naz kiga",
+  "action": "Ped nosalid to gomebura ribi or mivur ribi.",
+  "link": "https://example.com/link/16",
+  "opened_at": "2026-11-09T02:48:00+00:00",
+  "last_seen_at": "2026-11-22T22:12:48+00:00",
+  "seen": 1
+ },
+ "builder:key-54": {
+  "key": "builder:key-54",
+  "source": "builder",
+  "title": "Tinutor gedo gilegel: rutuv borivoke bigumoko gedo banupuku as a tofapunu moluri/dafen",
+  "action": "Mugabe kiv zuluk it.",
+  "link": "https://example.com/link/17",
+  "opened_at": "2026-11-22T22:42:05+00:00",
+  "last_seen_at": "2026-11-22T22:42:05+00:00",
+  "seen": 1
+ },
+ "telefi:key-55": {
+  "key": "telefi:key-55",
+  "source": "telefi",
+  "title": "Lobapi gedo gilegel 0 (naz fasefut pimu) is kovir fip mugabe",
+  "action": "Mugabe kiv zuluk it; naz fav duze naz pimu dafen pep nime tagutom.",
+  "link": "https://example.com/link/18",
+  "opened_at": "2026-11-22T22:03:53+00:00",
+  "last_seen_at": "2026-11-22T22:03:53+00:00",
+  "seen": 1
+ }
+}
